@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>校园办事智能导航助手</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--primary:#2563eb;--primary-light:#dbeafe;--bg:#f8fafc;--card:#fff;--border:#e2e8f0;--text:#1e293b;--text-light:#64748b;--success:#16a34a;--warn:#d97706;--radius:12px}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
+.app{display:flex;flex-direction:column;height:100vh;max-width:900px;margin:0 auto}
+.header{background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#fff;padding:20px 24px;border-radius:0 0 var(--radius) var(--radius);box-shadow:0 4px 12px rgba(37,99,235,.15)}
+.header h1{font-size:20px;font-weight:700;margin-bottom:4px}
+.header .subtitle{font-size:13px;opacity:.85}
+.chat-area{flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:16px}
+.msg{max-width:85%;padding:14px 18px;border-radius:var(--radius);font-size:14px;word-break:break-word}
+.msg.user{align-self:flex-end;background:var(--primary);color:#fff;border-bottom-right-radius:4px}
+.msg.bot{align-self:flex-start;background:var(--card);border:1px solid var(--border);border-bottom-left-radius:4px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.msg.bot h3{font-size:15px;margin-bottom:8px;color:var(--primary)}
+.msg.bot ol,.msg.bot ul{margin:8px 0 8px 20px}
+.msg.bot li{margin-bottom:6px}
+.msg.bot .meta{margin-top:10px;padding-top:8px;border-top:1px dashed var(--border);font-size:12px;color:var(--text-light)}
+.msg.bot .tag{display:inline-block;background:var(--primary-light);color:var(--primary);padding:2px 8px;border-radius:4px;font-size:11px;margin:2px}
+.msg.bot .notice{background:#fef3c7;border-left:3px solid var(--warn);padding:8px 12px;border-radius:4px;margin:8px 0;font-size:13px}
+.msg.bot .source{color:var(--text-light);font-size:12px;margin-top:8px}
+.quick-tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.quick-tag{background:var(--primary-light);color:var(--primary);border:1px solid #bfdbfe;padding:6px 14px;border-radius:20px;font-size:13px;cursor:pointer;transition:all .2s}
+.quick-tag:hover{background:var(--primary);color:#fff}
+.input-area{padding:16px 20px;background:var(--card);border-top:1px solid var(--border);display:flex;gap:12px}
+.input-area textarea{flex:1;border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px;font-size:14px;resize:none;max-height:100px;font-family:inherit;transition:border-color .2s}
+.input-area textarea:focus{outline:none;border-color:var(--primary)}
+.input-area button{background:var(--primary);color:#fff;border:none;border-radius:var(--radius);padding:0 24px;font-size:14px;cursor:pointer;transition:background .2s;white-space:nowrap}
+.input-area button:hover{background:#1d4ed8}
+.input-area button:disabled{background:#94a3b8;cursor:not-allowed}
+.typing{display:inline-block;width:8px;height:8px;background:var(--text-light);border-radius:50%;animation:blink 1.4s infinite both;margin:0 2px}
+.typing:nth-child(2){animation-delay:.2s}
+.typing:nth-child(3){animation-delay:.4s}
+@keyframes blink{0%,80%,100%{opacity:.3}40%{opacity:1}}
+@media(max-width:600px){.msg{max-width:95%}.header h1{font-size:17px}}
+</style>
+</head>
+<body>
+<div class="app">
+<div class="header">
+<h1>校园办事智能导航助手</h1>
+<div class="subtitle">湖南工业大学 · 自然语言描述需求 → 识别意图 → 检索知识库 → 输出办事流程</div>
+</div>
+<div class="chat-area" id="chatArea"></div>
+<div class="input-area">
+<textarea id="inputBox" placeholder="描述你的办事需求，如"我要转专业""宿舍漏水怎么报修"..." rows="1"></textarea>
+<button id="sendBtn" onclick="sendMessage()">发送</button>
+</div>
+</div>
+<script>
+// ========== 知识库数据（17份办事指南） ==========
+const KB = [
+{id:"transfer_major",cat:"学籍管理",title:"转专业",keywords:["转专业","换专业","转系","转学院","转方向","换个专业"],
+source:"湖南工业大学教务处办事指南（2026秋季学期版）",updateDate:"2026年9月",
+conditions:"本校全日制在校本科生；大一第二学期起可申请（特殊情况如伤病可提前）；成绩要求：主修课程绩点不低于2.5（部分热门专业要求更高）；每人每学期限转一次",
+materials:["转专业申请表（教务处网站下载或崇德楼A302领取）","成绩单（教务处自助打印或崇德楼A302打印）","学生证原件","转入学院要求的推荐材料（如面试记录、作品集等，以转入学院要求为准）","原专业辅导员签字同意书"],
+steps:["学生填写申请表并提交原学院","原学院审批（院长签字）","教务处审核（学籍管理科）","转入学院确认（接收测试或面试）","教务处公示（3个工作日）","学生到新学院报到注册"],
+location:"教务处学籍管理科：崇德楼A302",hours:"周一至周五 8:30-12:00, 14:00-17:30",
+deadline:"每学期第2-4周工作日提交申请，第6周前完成审批。具体截止日期以教务处通知为准",
+notes:"转出和转入均需学院同意；转入热门专业（如计算机类）可能需加试；转专业后需补修新专业课程；学籍信息变更后校园卡专业信息需同步更新；咨询电话：教务处 0731-XXXXXXX"},
+{id:"leave",cat:"学籍管理",title:"休学",keywords:["休学","暂停学业","停学"],
+source:"湖南工业大学教务处学籍管理规定（2026版）",updateDate:"2026年9月",
+conditions:"本校全日制在校本科生、研究生；因伤病、家庭变故等原因需暂停学业；休学期限一般为一学年，可续但累计不超过两学年；休学期间保留学籍，但不享受在校生待遇",
+materials:["休学申请表（教务处网站下载）","休学理由说明（书面）","因病休学：县级以上医院诊断证明","因家庭变故休学：相关证明材料","学生证原件","学院辅导员签字同意书"],
+steps:["学生填写申请表并提交所在学院","学院审核（院长签字）","教务处审批（学籍管理科）","学生离校手续办理（宿舍退宿、校园卡停用）","教务处备案"],
+location:"教务处学籍管理科：崇德楼A302",hours:"周一至周五 8:30-12:00, 14:00-17:30",
+deadline:"随时可申请，审批周期约5-10个工作日",
+notes:"休学期间不得参加考试；复学需在休学期满前一个月申请；休学期间不享受奖学金和助学金；休学学生如需使用校园卡需单独申请；咨询电话：教务处 0731-XXXXXXX"},
+{id:"return",cat:"学籍管理",title:"复学",keywords:["复学","恢复学籍","继续上学"],
+source:"湖南工业大学教务处学籍管理规定（2026版）",updateDate:"2026年9月",
+conditions:"已办理休学且休学期满；因病休学需提供医院康复证明；符合学校规定的复学条件；复学后编入下一年级或原年级（视休学时长）",
+materials:["复学申请表（教务处网站下载）","休学期间情况说明","因病休学：医院康复证明（县级以上）","学生证原件（如已上交则提供补办申请）","学院接收确认书"],
+steps:["学生提交复学申请至原所在学院","学院审核并确认接收","教务处审批（学籍管理科）","重新注册缴费","办理宿舍入住（如需要）","校园卡恢复启用"],
+location:"教务处学籍管理科：崇德楼A302",hours:"周一至周五 8:30-12:00, 14:00-17:30",
+deadline:"休学期满前一个月提交申请，审批周期约5-10个工作日",
+notes:"逾期未申请复学且未续休的，视为自动退学；复学后需补修休学期间课程；复学后按新年级培养方案执行；如休学期间课程有变化，以教务处通知为准；咨询电话：教务处 0731-XXXXXXX"},
+{id:"graduation",cat:"学籍管理",title:"毕业离校手续",keywords:["毕业离校","毕业手续","离校","毕业流程","毕业"],
+source:"湖南工业大学学生工作处毕业离校指南（2026版）",updateDate:"2026年6月",
+conditions:"已修完培养方案规定的全部课程且成绩合格；完成毕业论文（设计）答辩；缴清学费、住宿费等费用；完成所有离校手续",
+materials:["毕业离校清单（学生工作处网站下载）","学生证原件","学位证书/毕业证领取凭证","宿舍退宿单（后勤处）","图书归还凭证（图书馆）","校园卡注销单（信息化中心）","党团组织关系转接凭证"],
+steps:["学院确认毕业资格","图书馆归还图书","后勤处退宿","信息化中心注销校园卡","财务处确认缴费","学生工作处领取毕业离校清单","各部门盖章确认","领取毕业证书和学位证书"],
+location:"学院办公室：各学院教学楼 / 图书馆：一楼大厅服务台 / 后勤处宿舍管理中心：崇德楼B105 / 信息化中心：明理楼A201 / 财务处：崇德楼A201 / 学生工作处：崇德楼A305",
+hours:"各办公点办公时间不同详见各场所",
+deadline:"毕业季（每年6月）集中办理，具体时间以学生工作处通知为准",
+notes:"离校清单需所有部门盖章方为有效；校园卡注销前请确保余额已使用完毕；图书超期或损坏需先处理；未完成离校手续的不得领取毕业证书；户口迁移需在离校前完成；咨询电话：学生工作处 0731-XXXXXXX"},
+{id:"national_scholarship",cat:"奖助学金",title:"国家奖学金申请",keywords:["国家奖学金","奖学金","国奖"],
+source:"湖南工业大学学生工作处国家奖学金管理办法（2026版）",updateDate:"2026年9月",
+conditions:"本校全日制在校二年级及以上本科生、研究生；学习成绩排名在专业前10%以内；综合测评排名在专业前10%以内；无违纪违规记录；同一学年内不得同时获得国家励志奖学金",
+materials:["国家奖学金申请审批表（学生工作处网站下载）","个人事迹材料（2000字以内）","成绩单（教务处打印，加盖公章）","综合测评排名证明","获奖证书复印件（主要荣誉）","学院评审推荐意见","学生证复印件"],
+steps:["个人申请并提交材料至学院","学院评审委员会评审（公开答辩）","学院公示（3个工作日）","学生工作处审核","学校评审委员会终审","学校公示（5个工作日）","上报省教育厅审批"],
+location:"学生工作处学生资助管理中心：崇德楼A305",hours:"周一至周五 8:30-12:00, 14:00-17:30",
+deadline:"每年9-10月提交申请，11-12月完成评审并发放。具体时间以学生工作处通知为准",
+notes:"奖学金金额为8000元/人；申请材料需真实有效，弄虚作假取消资格并追责；评审过程中如有异议可向学生工作处反映；获奖后需参加学校组织的宣讲活动；咨询电话：学生工作处 0731-XXXXXXX"},
+{id:"inspirational_scholarship",cat:"奖助学金",title:"国家励志奖学金申请",keywords:["励志奖学金","励志","励志奖学金申请"],
+source:"湖南工业大学学生工作处国家励志奖学金管理办法（2026版）",updateDate:"2026年9月",
+conditions:"本校全日制在校二年级及以上本科生；学习成绩排名在专业前30%以内；综合测评排名在专业前30%以内；家庭经济困难（经学校认定为困难生）；无违纪违规记录；同一学年内不得同时获得国家奖学金",
+materials:["国家励志奖学金申请审批表（学生工作处网站下载）","成绩单（教务处打印，加盖公章）","综合测评排名证明","家庭经济困难认定材料（低保证/建档立卡证明等）","学院评审推荐意见","学生证复印件"],
+steps:["个人申请并提交材料至学院","学院评审委员会评审","学院公示（3个工作日）","学生工作处审核","学校评审委员会终审","学校公示（5个工作日）","上报省教育厅审批"],
+location:"学生工作处学生资助管理中心：崇德楼A305",hours:"周一至周五 8:30-12:00, 14:00-17:30",
+deadline:"每年9-10月提交申请，11-12月完成评审并发放。具体时间以学生工作处通知为准",
+notes:"奖学金金额为5000元/人；需先完成家庭经济困难认定；申请材料需真实有效；咨询电话：学生工作处 0731-XXXXXXX"},
+{id:"national_grant",cat:"奖助学金",title:"国家助学金申请",keywords:["国家助学金","助学金","助学金申请","困难补助"],
+source:"湖南工业大学学生工作处国家助学金管理办法（2026版）",updateDate:"2026年9月",
+conditions:"本校全日制在校本科生、研究生；家庭经济困难（经学校认定为困难生）；勤奋学习，积极上进；无违纪违规记录；同一学年内可与国家奖学金或励志奖学金兼得",
+materials:["国家助学金申请审批表（学生工作处网站下载）","家庭经济困难认定材料（脱贫家庭学生：原建档立卡贫困户证明 / 低保家庭学生：低保证复印件 / 特困供养学生：特困供养证明 / 孤残学生：残疾证或孤儿证明 / 烈士子女：烈士证明 / 家庭遭受重大变故：相关证明材料）","个人申请书（800字以内）","学院评审推荐意见","学生证复印件"],
+steps:["个人申请并提交材料至学院","学院评审委员会评审","学院公示（3个工作日）","学生工作处审核汇总","学校评审委员会终审","学校公示（5个工作日）","上报省教育厅备案"],
+location:"学生工作处学生资助管理中心：崇德楼A305",hours:"周一至周五 8:30-12:00, 14:00-17:30",
+deadline:"每年9-10月提交申请，11-12月完成评审并分学期发放。具体时间以学生工作处通知为准",
+notes:"助学金分为三个等级：一等4000元/年、二等3000元/年、三等2000元/年；需先完成家庭经济困难认定（每年9月认定一次）；助学金按学期发放，每年发放两次；获得助学金后需参加公益服务（每学期不少于20小时）；咨询电话：学生工作处 0731-XXXXXXX"},
+{id:"dorm_repair",cat:"宿舍服务",title:"宿舍报修",keywords:["报修","宿舍报修","漏水","水电故障","宿舍坏了","设施损坏","维修"],
+source:"湖南工业大学后勤处宿舍报修服务指南（2026版）",updateDate:"2026年9月",
+conditions:"学生宿舍内设施损坏（水电、家具、网络等）；报修范围为宿舍内公共设施，不含个人物品；紧急报修（断水断电等）需24小时内处理",
+materials:["宿舍号、房间号、具体故障描述","故障照片（建议拍摄，便于维修人员判断）","报修人姓名和联系方式"],
+steps:["学生提交报修信息（线上/电话/线下）","后勤处派单维修（一般1-3个工作日）","维修人员上门维修","学生确认维修完成","维修工单归档"],
+location:"后勤处宿舍管理中心：崇德楼B105",hours:"周一至周五 8:00-12:00, 14:00-18:00（紧急报修24小时热线）",
+deadline:"紧急故障（断水断电）：24小时内；一般故障：1-3个工作日；大型维修（如空调更换）：5-7个工作日",
+notes:"报修前请先自行排查是否为个人使用问题；维修人员上门前会电话联系，学生需在宿舍等候；人为损坏的维修可能需学生承担费用；宿舍内公共设施维修不收费；咨询电话：后勤处维修热线 0731-XXXXXXX"},
+{id:"dorm_change",cat:"宿舍服务",title:"宿舍调换",keywords:["宿舍调换","换宿舍","调换宿舍","换个宿舍","换寝室","调换"],
+source:"湖南工业大学后勤处宿舍调换管理办法（2026版）",updateDate:"2026年9月",
+conditions:"因宿舍条件问题（噪音、采光、安全等）需调换；因健康原因需调换（如过敏、作息冲突等）；因专业调整需就近住宿；每位学生每学期限申请一次调换；调换需在学期前两周或学期末申请",
+materials:["宿舍调换申请表（后勤处网站下载或崇德楼B105领取）","原宿舍情况说明","调换理由证明材料（如医院证明、噪音记录等）","学院辅导员签字同意书","目标宿舍楼栋确认（目标宿舍有空床位）"],
+steps:["学生提交调换申请至学院","学院审核并出具同意意见","后勤处审核调换条件","后勤处协调目标宿舍床位","办理调换手续（双方学生到场确认）","后勤处更新住宿信息"],
+location:"后勤处宿舍管理中心：崇德楼B105",hours:"周一至周五 8:00-12:00, 14:00-18:00",
+deadline:"申请后5-10个工作日内完成调换。学期初和学期末为集中办理期",
+notes:"调换需双方学生同意；调换后水电费按实际使用结算；调换期间产生的额外费用自理；如目标宿舍无空床位，需等待或选择其他楼栋；咨询电话：后勤处宿舍管理中心 0731-XXXXXXX"},
+{id:"dorm_checkout",cat:"宿舍服务",title:"退宿手续",keywords:["退宿","退宿舍","搬出宿舍","退宿手续"],
+source:"湖南工业大学后勤处宿舍退宿管理规定（2026版）",updateDate:"2026年9月",
+conditions:"毕业离校；休学或退学；宿舍调换（在原宿舍办理退宿）；因违反宿舍管理规定被要求退宿",
+materials:["退宿申请表（后勤处网站下载或崇德楼B105领取）","学院退学/毕业/休学证明","宿舍钥匙归还凭证","宿舍物品清点确认单"],
+steps:["学生到崇德楼B105领取退宿申请表","填写退宿原因和退宿日期","后勤处安排宿舍物品清点","清点无误后归还钥匙","水电费结算","后勤处出具退宿证明","退宿信息同步至财务处和信息化中心"],
+location:"后勤处宿舍管理中心：崇德楼B105",hours:"周一至周五 8:00-12:00, 14:00-18:00",
+deadline:"一般3-5个工作日完成退宿手续",
+notes:"退宿前请清理个人物品；宿舍设施如有损坏需赔偿；水电费按实际使用结算；退宿后校园卡需同步注销或变更；退宿证明是办理毕业手续的必要材料；咨询电话：后勤处宿舍管理中心 0731-XXXXXXX"},
+{id:"card_new",cat:"校园卡服务",title:"校园卡办理",keywords:["办卡","办校园卡","校园卡办理","新办卡","新生办卡"],
+source:"湖南工业大学信息化中心校园卡服务手册（2026版）",updateDate:"2026年9月",
+conditions:"本校全日制在校学生；新生入学或补办校园卡；校园卡用于食堂消费、图书馆借阅、门禁通行、宿舍水电充值等",
+materials:["学生证原件","身份证复印件（补办时需提供）","一寸免冠照片1张（补办时需提供）","办卡工本费（补办15元/张，新生免费）"],
+steps:["学生到信息化中心提交申请","填写校园卡办理登记表","信息化中心录入学生信息并制卡","现场领取校园卡","激活并设置密码","绑定个人信息完成注册"],
+location:"信息化中心校园卡服务窗口：明理楼A201",hours:"周一至周五 8:30-12:00, 14:00-17:30",
+deadline:"新办：即时领取；补办：3-5个工作日",
+notes:"校园卡初始密码为身份证后六位，请及时修改；校园卡支持食堂消费、超市购物、图书馆借阅、宿舍门禁；校园卡可通过微信/支付宝充值或自助充值机充值；校园卡丢失后请立即挂失，防止被盗刷；咨询电话：信息化中心 0731-XXXXXXX"},
+{id:"card_loss",cat:"校园卡服务",title:"校园卡挂失与补办",keywords:["挂失","补办","校园卡丢了","卡丢了","卡挂失","校园卡补办","卡坏了"],
+source:"湖南工业大学信息化中心校园卡服务手册（2026版）",updateDate:"2026年9月",
+conditions:"校园卡丢失或损坏；挂失后可防止被盗刷；补办需携带相关证件",
+materials:["挂失所需：学生证原件（挂失可通过线上或电话进行）","补办所需：学生证原件、身份证复印件、一寸免冠照片1张、补办工本费15元"],
+steps:["挂失（如尚未挂失）：线上（微信公众号「湖工信息化」→校园卡→挂失）/电话（信息化中心服务热线）/线下（明理楼A201）","到信息化中心提交补办申请","填写补办登记表并缴费","等待制卡（3-5个工作日）","领取新卡并激活","原卡余额转入新卡"],
+location:"信息化中心校园卡服务窗口：明理楼A201",hours:"周一至周五 8:30-12:00, 14:00-17:30",
+deadline:"挂失：即时生效；补办：3-5个工作日",
+notes:"挂失后原卡立即停止使用；补办期间可使用临时通行证进出宿舍和食堂；原卡余额将在补办后转入新卡；如找回原卡，挂失后可申请解冻，但补办后不可恢复；咨询电话：信息化中心 0731-XXXXXXX"},
+{id:"household_in",cat:"户籍管理",title:"户口迁入",keywords:["户口迁入","迁户口","户口迁到学校","迁入户口","户籍迁入"],
+source:"湖南工业大学保卫处户籍管理办事指南（2026版）",updateDate:"2026年9月",
+conditions:"本校录取新生需将户口迁至学校集体户；在校学生因入学将户口从原籍迁至学校；需提供录取通知书或学校在读证明",
+materials:["户口迁移证（户籍所在地派出所开具）","录取通知书复印件（新生）或在读证明（在校生）","身份证复印件","一寸免冠照片2张","户口迁入申请表（保卫处网站下载）"],
+steps:["学生到户籍所在地派出所开具户口迁移证","携带材料到学校保卫处户籍管理窗口","填写户口迁入申请表","保卫处审核材料并录入系统","办理户口迁入登记","领取新户口页或户籍证明"],
+location:"保卫处户籍管理窗口：崇德楼B201",hours:"周一至周五 8:30-12:00, 14:00-17:30",
+deadline:"材料齐全后5-10个工作日完成迁入登记",
+notes:"户口迁移证有效期一般为30天，请及时办理；迁入学费需在入学前完成户口迁移手续；户口迁入后身份证无需更换（地址变更除外）；户口迁出时需提前一个月申请；咨询电话：保卫处户籍管理 0731-XXXXXXX"},
+{id:"household_out",cat:"户籍管理",title:"户口迁出",keywords:["户口迁出","迁出户口","户口迁出学校","迁回原籍","户籍迁出"],
+source:"湖南工业大学保卫处户籍管理办事指南（2026版）",updateDate:"2026年9月",
+conditions:"毕业离校需将户口迁回原籍或迁至工作单位；退学或休学需迁出户口；户口迁出需在离校前或休学前办理",
+materials:["户口迁移证申请表（保卫处网站下载）","毕业证或退学证明","迁出地址信息（迁回原籍需提供原户籍地址）","身份证原件","一寸免冠照片1张"],
+steps:["学生到保卫处户籍管理窗口提交迁出申请","填写迁出地址和迁出原因","保卫处审核并开具户口迁移证明","学生持迁移证明到学校户籍所在地派出所办理迁出","领取户口迁移证","持迁移证到目标地派出所办理迁入"],
+location:"保卫处户籍管理窗口：崇德楼B201",hours:"周一至周五 8:30-12:00, 14:00-17:30",
+deadline:"申请后5-10个工作日完成迁出手续",
+notes:"户口迁出需在离校前完成；迁移证有效期一般为30天，请及时到目标地办理迁入；迁回原籍需提供原户籍地址；迁至工作单位需提供单位集体户地址；咨询电话：保卫处户籍管理 0731-XXXXXXX"},
+{id:"party_transfer",cat:"党团事务",title:"党组织关系转接",keywords:["党组织关系转接","党组织关系","党员关系转接","党组织转接"],
+source:"湖南工业大学党委组织部党组织关系转接指南（2026版）",updateDate:"2026年9月",
+conditions:"新生入学需将党组织关系从原单位转至学校；学生毕业需将党组织关系转至工作单位或户籍地；转接需在入学或离校前办理",
+materials:["党组织关系转接介绍信（全国党员管理信息系统线上转接或纸质介绍信）","学生证原件","身份证复印件","转入/转出目标党组织确认信息"],
+steps:["入学转接：原单位在全国党员管理信息系统中发起线上转接 → 学生到学院党组织提交转接材料 → 学院党组织确认接收 → 系统完成转接 → 编入学生党支部","毕业转接：学生到学院党组织申请转出 → 学院党组织在全国系统中发起转出 → 学生确认目标党组织信息 → 目标党组织接收确认 → 转接完成"],
+location:"各学院党组织办公室 / 校党委组织部：崇德楼A401",hours:"周一至周五 8:30-12:00, 14:00-17:30",
+deadline:"线上转接一般3-5个工作日完成；纸质介绍信需现场办理",
+notes:"党员组织关系转接必须通过全国党员管理信息系统办理；入学前请确认原单位已完成线上转出；毕业前请提前联系目标党组织确认接收；转接期间党费按原支部标准缴纳；咨询电话：校党委组织部 0731-XXXXXXX"},
+{id:"party_join",cat:"党团事务",title:"入党流程",keywords:["入党","入党流程","入党申请","入党程序","申请入党"],
+source:"湖南工业大学党委组织部入党工作指南（2026版）",updateDate:"2026年9月",
+conditions:"本校全日制在校学生、教职工；年满18周岁的中国公民；承认党的纲领和章程；愿意参加党的一个组织并在其中积极工作；愿意执行党的决议和按期交纳党费",
+materials:["入党申请书（手写，2000字以上）","个人自传（手写）","思想汇报（每季度一份）","身份证复印件","学生证复印件","群众推荐表（需3名正式党员推荐）","团支部推优表（学生需团组织推优）"],
+steps:["递交入党申请书","确定为入党积极分子（团组织推优或党员推荐）","参加党校培训（不少于40学时）","确定为发展对象（需一年以上培养考察）","政治审查","确定为预备党员（支部大会表决）","预备期考察（一年）","转正申请（预备期满）","支部大会讨论转正","上级党组织审批"],
+location:"各学院党组织办公室 / 校党委组织部：崇德楼A401",hours:"周一至周五 8:30-12:00, 14:00-17:30",
+deadline:"从递交申请到转正一般需2-3年；党校培训每学期举办一期",
+notes:"入党申请书需手写，不可打印；思想汇报需定期提交（每季度至少一份）；党校培训为入党必经环节；预备党员需按期交纳党费；咨询电话：校党委组织部 0731-XXXXXXX"},
+{id:"league_transfer",cat:"党团事务",title:"团组织关系转接",keywords:["团组织关系转接","团组织关系","团员关系转接","团组织转接","智慧团建"],
+source:"湖南工业大学团委团组织关系转接指南（2026版）",updateDate:"2026年9月",
+conditions:"新生入学需将团组织关系从原单位转至学校；学生毕业需将团组织关系转至工作单位或户籍地；团员需按期交纳团费",
+materials:["团员证","团组织关系介绍信（线上转接通过「智慧团建」系统）","学生证原件","身份证复印件"],
+steps:["入学转接：原单位在「智慧团建」系统中发起线上转接 → 学生到学院团委提交团员证和介绍信 → 学院团委确认接收 → 编入班级团支部 → 恢复团费缴纳","毕业转接：学生到学院团委申请转出 → 学院团委在「智慧团建」系统中发起转出 → 学生确认目标团组织信息 → 目标团组织接收确认 → 转接完成"],
+location:"各学院团委办公室 / 校团委：崇德楼A405",hours:"周一至周五 8:30-12:00, 14:00-17:30",
+deadline:"线上转接一般3-5个工作日完成",
+notes:"团组织关系转接通过「智慧团建」系统办理；入学前请确认原单位已完成线上转出；毕业前请提前联系目标团组织确认接收；团费每月交纳一次（一般0.2-1元/月）；咨询电话：校团委 0731-XXXXXXX"}
+];
+
+// ========== 口语化/模糊表达映射 ==========
+const colloquialMap = [
+{pattern:/转专业|换专业|转系|转学院|换个专业|转方向/,item:"transfer_major"},
+{pattern:/休学|暂停学业|停学/,item:"leave"},
+{pattern:/复学|恢复学籍|继续上学/,item:"return"},
+{pattern:/毕业离校|毕业手续|离校|毕业流程|毕业/,item:"graduation"},
+{pattern:/国家奖学金|奖学金|国奖/,item:"national_scholarship"},
+{pattern:/励志奖学金|励志/,item:"inspirational_scholarship"},
+{pattern:/国家助学金|助学金|困难补助/,item:"national_grant"},
+{pattern:/报修|漏水|水电故障|宿舍坏了|设施损坏|维修/,item:"dorm_repair"},
+{pattern:/宿舍调换|换宿舍|调换宿舍|换个宿舍|换寝室|调换/,item:"dorm_change"},
+{pattern:/退宿|退宿舍|搬出宿舍|退宿手续/,item:"dorm_checkout"},
+{pattern:/办卡|办校园卡|校园卡办理|新办卡|新生办卡/,item:"card_new"},
+{pattern:/挂失|补办|校园卡丢了|卡丢了|卡挂失|校园卡补办|卡坏了/,item:"card_loss"},
+{pattern:/户口迁入|迁户口|户口迁到学校|迁入户口|户籍迁入/,item:"household_in"},
+{pattern:/户口迁出|迁出户口|户口迁出学校|迁回原籍|户籍迁出/,item:"household_out"},
+{pattern:/党组织关系转接|党组织关系|党员关系转接|党组织转接/,item:"party_transfer"},
+{pattern:/入党|入党流程|入党申请|入党程序|申请入党/,item:"party_join"},
+{pattern:/团组织关系转接|团组织关系|团员关系转接|团组织转接|智慧团建/,item:"league_transfer"}
+];
+
+// ========== 超出范围的关键词 ==========
+const outOfScopePatterns = [
+{pattern:/写论文|毕业论文|论文写作|写毕业论文/,response:"抱歉，我目前无法帮你撰写毕业论文。建议你：\n1. 咨询导师获取论文写作指导\n2. 查阅学校图书馆的论文写作指南\n3. 使用学校学术写作中心资源"},
+{pattern:/考试|期末考试|复习/,response:"抱歉，我目前无法帮你进行考试复习。建议你：\n1. 咨询任课教师获取复习重点\n2. 使用学校图书馆自习室\n3. 联系学业导师获取辅导"},
+{pattern:/选课|选课系统|课程表/,response:"抱歉，我目前无法帮你操作选课系统。建议你：\n1. 登录教务管理系统自行选课\n2. 咨询学院教务办公室\n3. 关注教务处选课通知"},
+{pattern:/兼职|打工|招聘/,response:"抱歉，我目前无法帮你寻找兼职或招聘信息。建议你：\n1. 关注学校就业信息网\n2. 咨询学校就业指导中心\n3. 查阅各平台校园招聘信息"}
+];
+
+// ========== 对话状态 ==========
+let conversationHistory = [];
+let currentFollowUp = null; // 当前追问的事务
+
+// ========== 意图识别 ==========
+function recognizeIntent(text){
+  text = text.toLowerCase().trim();
+  // 1. 先检查超出范围
+  for(const item of outOfScopePatterns){
+    if(item.pattern.test(text)) return {type:"out_of_scope",response:item.response};
+  }
+  // 2. 口语化/模糊表达匹配
+  for(const item of colloquialMap){
+    if(item.pattern.test(text)){
+      const kb = KB.find(k=>k.id===item.item);
+      return {type:"match",item:kb};
+    }
+  }
+  // 3. 关键词匹配（更宽松）
+  for(const item of KB){
+    for(const kw of item.keywords){
+      if(text.includes(kw.toLowerCase())){
+        return {type:"match",item:kb};
+      }
+    }
+  }
+  // 4. 类别关键词匹配
+  const categoryMap = {
+    "学籍管理":["学籍","转专业","休学","复学","毕业"],
+    "奖助学金":["奖学金","助学金","励志","资助"],
+    "宿舍服务":["宿舍","报修","调换","退宿","住宿"],
+    "校园卡服务":["校园卡","一卡通","卡"],
+    "户籍管理":["户口","户籍","迁入","迁出"],
+    "党团事务":["入党","党员","团员","党组织","团组织","团关系"]
+  };
+  for(const [cat,kws] of Object.entries(categoryMap)){
+    for(const kw of kws){
+      if(text.includes(kw.toLowerCase())){
+        // 返回该类别下所有条目，让追问来区分
+        const items = KB.filter(k=>k.cat===cat);
+        return {type:"category_match",items:items};
+      }
+    }
+  }
+  return {type:"unknown"};
+}
+
+// ========== 缺失追问判断 ==========
+function needsFollowUp(text,item){
+  // 奖助学金需要追问类型
+  if(item.cat==="奖助学金" && !text.includes("国家奖学金") && !text.includes("励志") && !text.includes("助学金")){
+    return "请问您申请的是国家奖学金、励志奖学金还是国家助学金？";
+  }
+  // 宿舍服务需要追问具体需求
+  if(item.cat==="宿舍服务" && !text.includes("报修") && !text.includes("调换") && !text.includes("退宿")){
+    return "请问您需要办理的是宿舍报修、宿舍调换还是退宿手续？";
+  }
+  // 校园卡需要追问具体需求
+  if(item.cat==="校园卡服务" && !text.includes("办卡") && !text.includes("挂失") && !text.includes("补办")){
+    return "请问您需要新办校园卡，还是挂失/补办校园卡？";
+  }
+  // 户籍管理需要追问迁入还是迁出
+  if(item.cat==="户籍管理" && !text.includes("迁入") && !text.includes("迁出")){
+    return "请问您需要办理户口迁入还是户口迁出？";
+  }
+  // 党团事务需要追问具体需求
+  if(item.cat==="党团事务" && !text.includes("入党") && !text.includes("党组织") && !text.includes("团组织")){
+    return "请问您需要办理的是入党流程、党组织关系转接还是团组织关系转接？";
+  }
+  return null;
+}
+
+// ========== 格式化输出 ==========
+function formatOutput(item){
+  let html = `<h3>${item.title}</h3>`;
+  // 办事条件
+  html += `<p><strong>办事条件：</strong>${item.conditions}</p>`;
+  // 办理步骤
+  html += `<p><strong>办理步骤：</strong></p><ol>`;
+  item.steps.forEach(s=>{html += `<li>${s}</li>`});
+  html += `</ol>`;
+  // 所需材料
+  html += `<p><strong>所需材料：</strong></p><ol>`;
+  item.materials.forEach(m=>{html += `<li>${m}</li>`});
+  html += `</ol>`;
+  // 办理地点
+  html += `<p><strong>办理地点：</strong>${item.location}（${item.hours}）</p>`;
+  // 办理时限
+  html += `<p><strong>办理时限：</strong>${item.deadline}</p>`;
+  // 注意事项
+  html += `<div class="notice"><strong>注意事项：</strong><br>${item.notes}</div>`;
+  // 信息来源
+  html += `<div class="source">信息来源：${item.source} | 更新日期：${item.updateDate}</div>`;
+  return html;
+}
+
+// ========== 发送消息 ==========
+function sendMessage(){
+  const input = document.getElementById('inputBox');
+  const text = input.value.trim();
+  if(!text) return;
+  addMessage(text,'user');
+  input.value = '';
+  input.style.height = 'auto';
+  // 显示打字中
+  const typing = addTyping();
+  setTimeout(()=>{
+    typing.remove();
+    processMessage(text);
+  },600+Math.random()*400);
+}
+
+function processMessage(text){
+  const result = recognizeIntent(text);
+  if(result.type==="out_of_scope"){
+    addMessage(result.response.replace(/\n/g,'<br>'),'bot');
+    currentFollowUp = null;
+    return;
+  }
+  if(result.type==="match"){
+    const item = result.item;
+    // 判断是否需要追问
+    const followUp = needsFollowUp(text,item);
+    if(followUp){
+      addMessage(followUp,'bot');
+      currentFollowUp = item;
+      return;
+    }
+    addMessage(formatOutput(item),'bot');
+    currentFollowUp = null;
+    return;
+  }
+  if(result.type==="category_match"){
+    // 类别匹配，追问具体事务
+    const items = result.items;
+    const options = items.map(i=>i.title).join("、");
+    addMessage(`您描述的需求属于${items[0].cat}类别。请问您需要办理的是以下哪项事务？<br><br>${options}`,'bot');
+    currentFollowUp = {type:"category",items:items};
+    return;
+  }
+  // 未知
+  addMessage(`抱歉，我暂时无法识别您的需求。请尝试用更具体的方式描述，例如：<br><br>• "我要转专业"<br>• "宿舍漏水怎么报修"<br>• "我要申请国家奖学金"<br>• "校园卡丢了怎么挂失"<br>• "户口迁入怎么办理"<br><br>或点击下方快捷标签快速提问。`,'bot');
+  currentFollowUp = null;
+}
+
+// ========== 类别追问后的处理 ==========
+// 重写processMessage以支持追问后的回答
+function processMessageWithFollowUp(text){
+  if(currentFollowUp && currentFollowUp.type==="category"){
+    // 在类别中匹配
+    for(const item of currentFollowUp.items){
+      for(const kw of item.keywords){
+        if(text.toLowerCase().includes(kw.toLowerCase())){
+          addMessage(formatOutput(item),'bot');
+          currentFollowUp = null;
+          return;
+        }
+      }
+    }
+    // 没匹配到，给出所有选项
+    addMessage(`抱歉，我未识别到具体事务。请从以下选项中选择：<br><br>${currentFollowUp.items.map(i=>i.title).join("、")}`,'bot');
+    return;
+  }
+  processMessage(text);
+}
+
+// 覆盖sendMessage
+function sendMessage(){
+  const input = document.getElementById('inputBox');
+  const text = input.value.trim();
+  if(!text) return;
+  addMessage(text,'user');
+  input.value = '';
+  input.style.height = 'auto';
+  const typing = addTyping();
+  setTimeout(()=>{
+    typing.remove();
+    processMessageWithFollowUp(text);
+  },600+Math.random()*400);
+}
+
+// ========== UI函数 ==========
+function addMessage(html,type){
+  const area = document.getElementById('chatArea');
+  const div = document.createElement('div');
+  div.className = 'msg '+type;
+  div.innerHTML = html;
+  area.appendChild(div);
+  area.scrollTop = area.scrollHeight;
+}
+
+function addTyping(){
+  const area = document.getElementById('chatArea');
+  const div = document.createElement('div');
+  div.className = 'msg bot';
+  div.innerHTML = '<span class="typing"></span><span class="typing"></span><span class="typing"></span>';
+  area.appendChild(div);
+  area.scrollTop = area.scrollHeight;
+  return div;
+}
+
+// ========== 初始化 ==========
+window.onload = function(){
+  const area = document.getElementById('chatArea');
+  // 欢迎语
+  addMessage(`<h3>你好！我是湖南工业大学校园办事智能导航助手 🎓</h3>
+<p>你可以用自然语言描述你的办事需求，我会从知识库中检索匹配的办事流程，输出完整的办理步骤、所需材料、办理地点和办理时限。</p>
+<p>我覆盖以下事务类别：</p>
+<p><span class="tag">学籍管理</span><span class="tag">奖助学金</span><span class="tag">宿舍服务</span><span class="tag">校园卡服务</span><span class="tag">户籍管理</span><span class="tag">党团事务</span></p>
+<p>试试以下快捷提问：</p>
+<div class="quick-tags">
+<span class="quick-tag" onclick="quickAsk('我要转专业')">我要转专业</span>
+<span class="quick-tag" onclick="quickAsk('宿舍漏水怎么报修')">宿舍漏水怎么报修</span>
+<span class="quick-tag" onclick="quickAsk('我要申请奖学金')">我要申请奖学金</span>
+<span class="quick-tag" onclick="quickAsk('校园卡丢了怎么挂失')">校园卡丢了怎么挂失</span>
+<span class="quick-tag" onclick="quickAsk('户口迁入怎么办理')">户口迁入怎么办理</span>
+<span class="quick-tag" onclick="quickAsk('入党流程是什么')">入党流程是什么</span>
+</div>`,'bot');
+
+  // 回车发送
+  document.getElementById('inputBox').addEventListener('keydown',function(e){
+    if(e.key==='Enter' && !e.shiftKey){
+      e.preventDefault();
+      sendMessage();
+    }
+  });
+  // 自动调整高度
+  document.getElementById('inputBox').addEventListener('input',function(){
+    this.style.height='auto';
+    this.style.height=Math.min(this.scrollHeight,100)+'px';
+  });
+};
+
+function quickAsk(text){
+  document.getElementById('inputBox').value = text;
+  sendMessage();
+}
+</script>
+</body>
+</html>
